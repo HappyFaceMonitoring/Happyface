@@ -1,0 +1,136 @@
+{
+    "responses": [
+        {
+            "_shards": {
+                "failed": 0,
+                "skipped": 0,
+                "successful": 1,
+                "total": 1
+            },
+            "aggregations": {
+                "2": {
+                    "buckets": [
+                        {
+                            "doc_count": 56,
+                            "key": 1700000000000,
+                            "key_as_string": "1700000000000"
+                        },
+                        {
+                            "doc_count": 82,
+                            "key": 1700000030000,
+                            "key_as_string": "1700000030000"
+                        }
+                    ]
+                }
+            },
+            "hits": {
+                "hits": [
+                    {
+                        "_id": "schedd01@batch.example.org#1001.0#1700000000",
+                        "_index": "monitoring_raw_metric-2024-01-01",
+                        "_score": null,
+                        "_source": {
+                            "data": {
+                                "AccountingGroup": "group.example",
+                                "AffiliationCountry": "DE",
+                                "AffiliationInstitute": "Example Institute",
+                                "AutoClusterId": "12345",
+                                "BenchmarkJobDB12": 12.5,
+                                "CommittedCoreHr": 3.2,
+                                "CpuBadput": 0.75,
+                                "CpuEff": 76.5,
+                                "CpuTimeHr": 2.5,
+                                "DESIRED_Sites": [
+                                    "SITE_1"
+                                ],
+                                "EnteredCurrentStatus": 1700000000000,
+                                "EstimatedWallTimeMins": 1250,
+                                "EventRate": 0.15,
+                                "GLIDEIN_Entry_Name": "batch-example-entry-1",
+                                "GlobalJobId": "schedd01@batch.example.org#1001.0#1700000000",
+                                "HasBeenTimingTuned": false,
+                                "HasSingularity": true,
+                                "InputData": "Onsite",
+                                "InputGB": 164.7,
+                                "JobCurrentStartDate": 1700000000000,
+                                "JobLastStartDate": 1699999900000,
+                                "JobPrio": 0,
+                                "KEvents": 1.7,
+                                "MegaEvents": 0.0017,
+                                "MemoryMB": 1962.0,
+                                "MemoryUsage": 2198,
+                                "OutputGB": 0.05,
+                                "PilotRestLifeTimeMins": 2786,
+                                "QDate": 1699999900000,
+                                "QueueHrs": 0.53,
+                                "ReadTimeMins": 28.8,
+                                "RecordTime": 1700000000000,
+                                "RemoteHost": "slot1_1@batch.example.org",
+                                "RequestCpus": 1,
+                                "RequestMemory": 2500,
+                                "ScheddName": "schedd01@batch.example.org",
+                                "Site": "SITE_1",
+                                "Status": "Running",
+                                "TaskType": "Analysis",
+                                "JobType": "Analysis",
+                                "Tier": "T1",
+                                "TimePerEvent": 6.8,
+                                "Type": "analysis",
+                                "WallClockHr": 3.2,
+                                "Workflow": "example-workflow-v1",
+                                "metadata": {
+                                    "spider_git_hash": "0000000000000000000000000000000000000000",
+                                    "spider_hostname": "monitor.example.org",
+                                    "spider_runtime": 1700000000000,
+                                    "spider_source": "batch_queue",
+                                    "spider_username": "batchmon",
+                                    "uuid": "00000000-0000-0000-0000-000000000000"
+                                }
+                            },
+                            "metadata": {
+                                "_id": "schedd01@batch.example.org#1001.0#1700000000",
+                                "hostname": "amq.example.org",
+                                "kafka_timestamp": 1700000000000,
+                                "partition": "15",
+                                "producer": "condor",
+                                "timestamp": 1700000000000,
+                                "topic": "batch_raw_metric",
+                                "type": "metric",
+                                "type_prefix": "raw",
+                                "version": "002"
+                            }
+                        },
+                        "_type": "raw_metric",
+                        "_version": 2,
+                        "fields": {
+                            "data.EnteredCurrentStatus": [
+                                1700000000000
+                            ],
+                            "data.JobCurrentStartDate": [
+                                1700000000000
+                            ],
+                            "data.RecordTime": [
+                                1700000000000
+                            ]
+                        },
+                        "highlight": {
+                            "data.Site": [
+                                "@kibana-highlighted-field@SITE_1@/kibana-highlighted-field@"
+                            ]
+                        },
+                        "sort": [
+                            1700000000000
+                        ]
+                    }
+                ],
+                "max_score": null,
+                "total": {
+                    "relation": "eq",
+                    "value": 1
+                }
+            },
+            "timed_out": false,
+            "took": 10
+        }
+    ]
+}

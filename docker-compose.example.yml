@@ -1,0 +1,86 @@
+version: '3.5'
+
+services:
+
+  happyface4:
+    restart: unless-stopped
+    container_name: happyface4${STAGING_APPENDIX}
+    image: $COMPOSE_IMAGE_NAME  
+    build:
+      context: .
+      network: host
+    depends_on:
+      - happyface4_postgres
+      - happyface4_redis
+    volumes:
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/media:/app/Happyface4/media/
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/static/:/app/Happyface4/static/
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/logs/:/app/logging/
+      - /cvmfs/grid.example.org/grid/etc/grid-security/certificates:/app/cvmfs_certs
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/secrets/:/app/Happyface4/secrets/
+    environment:
+      - DB_NAME=postgres
+      - DB_USER=happyfaceuser
+      - DB_HOST=happyface4_postgres${STAGING_APPENDIX}
+      - DB_PORT=5432
+      - RUCIO_CONFIG=/app/rucio.cfg
+      - RUCIO_ACCOUNT=${RUCIO_ACCOUNT:-your_rucio_user}
+      - DB_PASS=$POSTGRES_PASSWORD
+      - SECRET_KEY=$SECRET_KEY
+      - DEBUG=False
+      - "HF4_HOSTS=happyface.example.org happyface.example.org"
+      - HF4_API_USER=$HF4_API_USER
+      - HF4_API_PASS=$HF4_API_PASS
+      - HF4_API_USER2=$HF4_API_USER2
+      - HF4_API_PASS2=$HF4_API_PASS2
+      - MONITORING_TOKEN=$MONITORING_TOKEN
+      - MONITORING_TOKEN2=$MONITORING_TOKEN2
+      - COMMIT_SHA=${CI_COMMIT_SHA}
+      - CI_PAGES_URL=${CI_PAGES_URL}
+      - REDIS_URL=redis://happyface4_redis${STAGING_APPENDIX}:6379/1
+    labels:
+      # Enable treaefik to route this container as reverse proxy
+      - "traefik.enable=true"
+      # only allow access through https://
+      - "traefik.http.routers.happyface.entrypoints=websecure"   # <-- Please adjust
+      # Set the hostname this project should be reachable under. ${HOSTNAME_APPENDIX} expands to "-staging" if you deploy the staging branch in the CI.
+      - "traefik.http.routers.happyface.rule=Host(`happyface.example.org`)" # || Host(`happyface.example.org`)"
+      # Connects a Traefik Router Object with a Service (in this case this Docker container).
+      - "traefik.http.routers.happyface.service=happyface"  # <-- Please adjust
+      # Which Port of this Docker container should be accessable under the specified hostname?
+      - "traefik.http.services.happyface.loadbalancer.server.port=80"  # <-- Please adjust
+
+    networks:
+      - happyface4_net
+      - webgateway
+
+
+  happyface4_postgres:
+    restart: unless-stopped
+    container_name: happyface4_postgres${STAGING_APPENDIX}
+    image: postgres:16
+    shm_size: 1g
+    volumes:
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/db:/var/lib/postgresql/data/
+    environment:
+      - POSTGRES_USER=happyfaceuser
+      - POSTGRES_DB=postgres
+      - POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+    networks:
+      - happyface4_net
+
+  happyface4_redis:
+    restart: unless-stopped
+    container_name: happyface4_redis${STAGING_APPENDIX}
+    image: redis:8.10.0-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/redis:/data
+    networks:
+      - happyface4_net
+
+networks:
+  happyface4_net:
+    name: happyface4_net
+  webgateway:       # The network traefik uses to route the requests.
+    external: true  # Specified in the treafik docker-compose.yml
