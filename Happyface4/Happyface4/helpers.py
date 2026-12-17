@@ -1,12 +1,27 @@
 import json
-import requests
-import pycurl
 from io import BytesIO
+
+import pycurl
+import requests
 
 
 def get_data_from_elasticsearch(
     base_url, header, query_head, query_body, logger, timeout=600
 ):
+    """Send an ``_msearch`` request to Elasticsearch and return the JSON body.
+
+    :param base_url: the Elasticsearch ``_msearch`` endpoint URL.
+    :param header: request headers (content type, authorization, ...).
+    :param query_head: the per-query header JSON (index, search type, ...).
+    :param query_body: the query body JSON to run against each head.
+    :param logger: a logger for the request/response debugging and errors.
+    :param timeout: pycurl timeout in seconds.
+    :returns: the parsed JSON response body.
+    :rtype: dict or list
+    :raises Exception: when the HTTP status is not 200.
+    :raises ValueError: when the response body is not valid JSON (the original
+        JSONDecodeError is re-raised).
+    """
     logger.debug("Starting data extraction from elastic API")
     # next build the http data string from the query_header and the query_body
     # important: There has to be a newline between header and body

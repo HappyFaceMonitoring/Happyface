@@ -1,7 +1,13 @@
-import requests
+"""Standalone CMS MONIT Grafana API example, not used by runtime services.
+
+Requires MONITORING_TOKEN.
+"""
+
 import json
-import os
 import logging
+import os
+
+import requests
 
 DBDICT = {
     "WEB": 8973,
@@ -40,14 +46,9 @@ DBDICT = {
 
 def build_request(dbname, query, token, debug=False):
     if debug:
-        # These two lines enable debugging at httplib level (requests->urllib3->http.client)
-        # You will see the REQUEST, including HEADERS and DATA, and RESPONSE with HEADERS but without DATA.
-        # The only thing missing will be the response.body which is not logged.
-        try:
-            import http.client as http_client
-        except ImportError:
-            # Python 2
-            import httplib as http_client
+        # Enable verbose HTTP logging, including sensitive request headers.
+        import http.client as http_client
+
         http_client.HTTPConnection.debuglevel = 1
         # You must initialize logging, otherwise you'll not see debug output.
         logging.basicConfig()
@@ -62,9 +63,6 @@ def build_request(dbname, query, token, debug=False):
     )
     response = requests.get(uri, headers=headers)
     return json.loads(response.text)
-
-    # curlcommand = r'curl -X POST -H "Authorization: Bearer {}" '.format(token) + r'"{}" --data-binary "{}"'.format(uri, query)
-    # return curlcommand
 
 
 dbname = "monitoring_production"

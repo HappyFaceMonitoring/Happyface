@@ -164,6 +164,20 @@
   <script>
     $('#time-input').timepicker({'step':15, 'timeFormat':'H:i', 'closeOnWindowScroll':true, 'scrollDefault':'{{ time|date:"H:i" }}', 'selectOnBlur':true});
   </script>
+  <!-- Store the browser timezone in a cookie: TimezoneMiddleware
+       activates it server-side and the page cache is keyed per timezone via
+       Vary: X-HF-Timezone. Reload once whenever the cookie does not match. -->
+  <script>
+    (function () {
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (!tz) return;
+      var match = document.cookie.match(/(?:^|; )hf_timezone=([^;]*)/);
+      if (!match || decodeURIComponent(match[1]) !== tz) {
+        document.cookie = 'hf_timezone=' + encodeURIComponent(tz) + ';path=/;max-age=31536000;samesite=lax';
+        window.location.reload();
+      }
+    })();
+  </script>
 </body>
 
 </html>

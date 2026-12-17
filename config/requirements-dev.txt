@@ -1,0 +1,6 @@
+# Test-only dependencies — installed from CI and local dev environments,
+# NOT shipped in the runtime image. Keep in sync with what actually resolves
+# (pinned to tested versions).
+pytest==9.2.0
+pytest-django==4.14.0
+pre-commit==4.7.0

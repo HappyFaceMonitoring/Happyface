@@ -1,9 +1,10 @@
+from django.apps import apps
+from django.conf import settings
+from django.http import HttpResponse
 from django.shortcuts import render
 from django.template import loader
-from django.apps import apps
-from django.http import HttpResponse
-from django.conf import settings
 from django.views.defaults import page_not_found
+
 from . import utilities as ut
 
 
@@ -18,11 +19,30 @@ def home(request):
     # the overall worst status from request_time 24 h into the past
     # used for the status display in the nav bar as well as for the status Overview module
     statuses = ut.get_statuses_of_instances(
-        analyses, request_time, time_range=settings.OVERVIEW_RANGE
+        analyses,
+        request_time,
+        # one extra slot: with the grid anchored to the newest stored status,
+        # the oldest signal of the overview range can drift outside the query
+        # as the fetch cycle shifts — the extra slot keeps it inside
+        time_range=settings.OVERVIEW_RANGE + settings.PULL_INTERVAL,
     )
+
+    # optional overview sorting: ?sort=status puts the most severe
+    # categories first, default remains alphabetical. The nav sidebar keeps
+    # rendering the alphabetical order on every page.
+    sort_key = request.GET.get("sort", "name")
+    overview_categories = ut.sort_categories(statuses, sort_key)
+
+    # fixed slot grid for the overview table (shipped settings: 15-minute
+    # slots, i.e. 96 slots per 24 h, from PULL_INTERVAL / OVERVIEW_RANGE):
+    # every row is mapped onto the same slots and clicking a slot navigates
+    # to the nearest stored status time of the instance
+    overview = ut.build_overview_grid(overview_categories, request_time)
 
     context = {
         "statuses": statuses,
+        "overview": overview,
+        "sort": sort_key,
         "form": form,
         "time": request_time,
         "link_date": link_date,

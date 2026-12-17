@@ -1,10 +1,11 @@
-from django.core.management.base import BaseCommand
-from django.contrib.auth import get_user_model
 import os
+
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Create or update an API user from environment variables."
+    help = "Create an API user from environment variables; an existing user is left unchanged."
 
     def add_arguments(self, parser):
         parser.add_argument(

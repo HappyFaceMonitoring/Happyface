@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""Standalone CMS MONIT _msearch example, not used by runtime services.
+
+Requires the elasticsearch package and MONITORING_TOKEN.
+"""
+
+import json
+import logging
+import os
 
 from elasticsearch import Elasticsearch
-from elasticsearch.helpers import bulk
-from requests.auth import AuthBase
-import logging
-import json
-import os
 
 debug = False
 if debug:
-    # These two lines enable debugging at httplib level (requests->urllib3->http.client)
-    # You will see the REQUEST, including HEADERS and DATA, and RESPONSE with HEADERS but without DATA.
-    # The only thing missing will be the response.body which is not logged.
-    try:
-        import http.client as http_client
-    except ImportError:
-        # Python 2
-        import httplib as http_client
+    # Enable verbose HTTP logging, including sensitive request headers.
+    import http.client as http_client
+
     http_client.HTTPConnection.debuglevel = 1
     # You must initialize logging, otherwise you'll not see debug output.
     logging.basicConfig()
@@ -26,7 +24,7 @@ if debug:
     requests_log.setLevel(logging.DEBUG)
     requests_log.propagate = True
 
-# the number in the url has to match the db, that is queried, a list of the available db and their ids can be found in
+# Use the datasource proxy ID for the selected MONIT database. IDs are listed in
 # datasource reference: github.com/example/monitoring
 elastic_client = Elasticsearch(
     "https://monitoring.example.org/api/datasources/proxy/8787/_msearch",
@@ -37,9 +35,8 @@ elastic_client = Elasticsearch(
     },
 )
 
-# Take the user's parameters and put them into a Python
-# dictionary structured like an Elasticsearch query:
-# this can be taken directly from the kibana website
+# Example _msearch request body from a Kibana visualization; adjust the
+# timestamp bounds and filters for the desired query.
 query_body = {
     "version": True,
     "size": 1,
@@ -173,9 +170,9 @@ query_body = {
         }
     },
 }
-# from https://stackoverflow.com/questions/28546253/how-to-create-request-body-for-python-elasticsearch-msearch
+# _msearch alternates request metadata and query JSON objects. Adjust the
+# index pattern and metadata for the selected datasource.
 query_arr = []
-# the msearch query must consist of two sperate jsons, one defining the db that ist queried and one for the actual query. The first line only has to be ajusted to the db used.
 query_arr.append(
     {
         "search_type": "query_then_fetch",

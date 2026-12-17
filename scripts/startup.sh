@@ -52,4 +52,4 @@ nohup python Happyface4/manage.py getDataRoutine &
 
 # Start gunicorn.
 echo "Start gunicorn $(if [ "$DEBUG" = "True" ]; then echo "(with \"--reload\" as DEBUG=$DEBUG)"; fi) "
-gunicorn Happyface4.wsgi $(if [ "$DEBUG" = "True" ]; then echo "--reload"; fi) -w 2 -c gunicorn.conf.py -b unix:/app/gunicorn.sock --umask 0000 -t 90 --user app # --pythonpath '/app/Happyface4:/app/HF4-Analyses'#--access-logfile "-" --log-level 'debug'
+gunicorn Happyface4.wsgi $(if [ "$DEBUG" = "True" ]; then echo "--reload"; fi) -w 2 -c gunicorn.conf.py -b unix:/app/run/gunicorn.sock --umask 0000 -t 90 --user app

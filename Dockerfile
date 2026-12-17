@@ -1,13 +1,11 @@
-# load alpine server with nginx installed
+# Application image based on Alpine with nginx available for the standalone fallback
 FROM nginx:alpine
 
-# install packages needed for for python installation
+# Install build dependencies
 RUN apk add --no-cache --virtual build-deps \
   ca-certificates g++ gcc linux-headers musl-dev \
   jpeg-dev zlib-dev libpng-dev python3-dev \
   build-base curl-dev
-# these are needed vor lxml to work. see https://stackoverflow.com/a/60168047
-# RUN apk add --no-cache --virtual python-dev libffi-dev openssl-dev make
 
 # Needed for pycurl
 ENV PYCURL_SSL_LIBRARY=openssl
@@ -101,8 +99,24 @@ RUN CERITFI_BUNDLE=$(python3 -c "import certifi; print(certifi.where())") && \
 COPY config/gunicorn.conf.py /app/gunicorn.conf.py
 COPY config/rucio.cfg /app/rucio.cfg
 COPY config/nginx.conf /etc/nginx/nginx.conf.template
+COPY config/error_pages/500.html /app/error_pages/500.html
 COPY scripts/startup.sh /app/startup.sh
 RUN chmod +x /app/startup.sh
+# STOPSIGNAL SIGTERM — EXPLICIT: FROM nginx:alpine inherits STOPSIGNAL SIGQUIT
+# (the nginx base image's stop convention). The getDataRoutine handles only
+# SIGINT/SIGTERM, and PID 1 of a PID namespace ignores default-disposition
+# signals, so a SIGQUIT stop would burn the whole stop_grace_period and end in
+# SIGKILL. Compose stop_signal keys are the operative override per service;
+# this image default keeps bare-docker runs sane too.
+STOPSIGNAL SIGTERM
+# Split entrypoints: the compose entrypoint: override picks which script runs
+# (web -> startup-web.sh, getData -> startup-getdata.sh); the image CMD stays
+# /app/startup.sh as the bare-image fallback (the monolith). mkdir -p /app/run
+# makes the shared-socket directory explicit with known ownership in this image.
+COPY scripts/startup-web.sh /app/startup-web.sh
+COPY scripts/startup-getdata.sh /app/startup-getdata.sh
+RUN chmod +x /app/startup-web.sh /app/startup-getdata.sh \
+    && mkdir -p /app/run
 RUN mkdir -p /app/logging
 
 # Create non-root user for gunicorn/Django process

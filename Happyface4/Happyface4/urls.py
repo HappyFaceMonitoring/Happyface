@@ -2,7 +2,7 @@
 
 This module defines the top-level URL configuration of the Happyface
 application. The ``urlpatterns`` list routes URLs to views; for the URL
-dispatcher reference see https://docs.djangoproject.com/en/6.0/ref/urls/.
+dispatcher reference see https://docs.djangoproject.com/en/stable/ref/urls/.
 
 The home page (``""``) is served by :func:`Happyface4.views.home` and the status
 categories by ``categories/<category>/`` via :func:`Happyface4.views.index`. In
@@ -12,12 +12,14 @@ served from disk when ``DEBUG`` is set.
 """
 
 # from django.contrib import admin
-from django.urls import path, include, re_path
-from django.apps import apps
-from django.conf.urls.static import static
-from django.conf import settings
-from . import views, utilities
 import importlib
+
+from django.apps import apps
+from django.conf import settings
+from django.conf.urls.static import static
+from django.urls import include, path
+
+from . import utilities, views
 
 urlpatterns = [
     # path("admin/", admin.site.urls),

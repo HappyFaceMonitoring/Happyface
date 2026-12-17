@@ -1,12 +1,14 @@
-from django.core.management.base import BaseCommand, CommandError
+import logging
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+
 from django.apps import apps
 from django.conf import settings
+from django.core.management.base import BaseCommand
 from django.utils import timezone
+
 from Happyface4 import utilities
-import logging
-import traceback
-import time
-from concurrent.futures import ThreadPoolExecutor
 
 logger = logging.getLogger("getData")
 
@@ -42,17 +44,15 @@ class Command(BaseCommand):
 
         AJAX endpoints are discovered automatically via get_ajax_endpoints() method
         that analysis modules can optionally override.
-
-        Timing: Takes ~10-15 seconds for typical setup.
         """
         warmup_start = time.time()
 
         try:
-            from django.test import Client
-            from django.urls import reverse, NoReverseMatch
-            from Happyface4.models import Category
             from django.conf import settings
+            from django.test import Client
+            from django.urls import NoReverseMatch, reverse
             from Happyface4.app_configs import AnalysisConfig
+            from Happyface4.models import Category
 
             # Use first ALLOWED_HOST or localhost as SERVER_NAME for test client
             server_name = (
@@ -105,7 +105,6 @@ class Command(BaseCommand):
                             # This ensures we use existing data timestamps during cache warmup
                             timestamp = None
                             try:
-                                from Happyface4.managers import InstanceStatusManager
                                 from Happyface4.models import InstanceStatus
 
                                 latest_status = (
@@ -244,9 +243,11 @@ class Command(BaseCommand):
         except Exception as e:
             logger.warning(f"Cache warmup failed (continuing with getData): {e}")
 
-        # Set flag to prevent caching during getData execution
-        # This prevents users from getting and caching incomplete data when
-        # database updates are in progress (e.g., during record deletion/insertion)
+        # Set the marker flag that tells ConditionalCacheMiddleware to send
+        # no-store headers (Cache-Control: max-age=0) so Django's page cache
+        # does not store responses built while database updates are in progress
+        # (e.g., during record deletion/insertion). Users may still be served
+        # the stale but complete previously cached page.
         try:
             from django.core.cache import cache
 
@@ -262,7 +263,7 @@ class Command(BaseCommand):
             with ThreadPoolExecutor(max_workers=len(analyses_configs)) as executer:
                 for config in analyses_configs:
                     # submit another function call to the multithreading executer
-                    future = executer.submit(self.getDataRoutine, config, options)
+                    executer.submit(self.getDataRoutine, config, options)
         finally:
             # Always clear the flag, even if getData crashes or is interrupted
             # This ensures cache updates resume even after failures
@@ -330,7 +331,7 @@ class Command(BaseCommand):
                 f"Fetched data for module: {analysis.name}, instance: {instance['name']} in {duration:.3f}s"
             )
             return duration
-        except Exception as e:
+        except Exception:
             duration = time.time() - start_time
             logger.error(
                 f"""

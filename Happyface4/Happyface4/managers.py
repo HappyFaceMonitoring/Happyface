@@ -1,8 +1,6 @@
 import logging
 from datetime import timedelta
 
-from django.conf import settings
-
 # from django.utils import timezone
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
@@ -38,6 +36,17 @@ class InstanceStatusManager(models.Manager):
         )
 
     def get_instance_status(self, time, instance_name, category, time_range):
+        """Query the stored statuses of an instance in the given window.
+
+        The requested ``time_range`` is widened by a one-minute buffer so the
+        window is inclusive.
+
+        :returns: a QuerySet of :class:`~Happyface4.models.InstanceStatus`
+            rows in the widened window, ordered chronologically ascending; or a
+            :class:`~Happyface4.utilities.DummyInstanceStatus` (technical
+            issue at ``time``) when the instance/category is unknown or no
+            status is stored in the window.
+        """
         from . import models as m
 
         # add a small buffer to the time_range to make sure that the time_range is inclusive

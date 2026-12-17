@@ -1,11 +1,59 @@
-version: '3.5'
-
 services:
 
+  # ---- reverse proxy: the ONLY Traefik-reachable service --------------------
+  happyface4_nginx:
+    restart: unless-stopped
+    # SIGQUIT is nginx's GRACEFUL stop (finish in-flight requests); SIGTERM
+    # would be nginx's fast-shutdown. Explicit because FROM nginx:alpine
+    # already inherits STOPSIGNAL SIGQUIT (the app image overrides it to
+    # SIGTERM for gunicorn/the routine).
+    stop_signal: SIGQUIT
+    container_name: happyface4_nginx${STAGING_APPENDIX}
+    image: $COMPOSE_IMAGE_NAME-nginx
+    build:
+      context: .
+      dockerfile: Dockerfile.nginx
+      network: host
+    depends_on:
+      - happyface4               # service key (the web service), NOT a container name
+    environment:
+      - "HF4_HOSTS=happyface.example.org happyface.example.org"
+    volumes:
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/static/:/app/Happyface4/static/:ro
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/media/:/app/Happyface4/media/:ro
+      - hf4_run:/app/run
+    labels:                     # Traefik routing labels
+      # Router/service names carry STAGING_APPENDIX so the suffix isolates
+      # Traefik routing per instance (empty suffix keeps the prod names).
+      # Expose nginx through Traefik.
+      - "traefik.enable=true"
+      # Allow access through HTTPS.
+      - "traefik.http.routers.happyface${STAGING_APPENDIX}.entrypoints=websecure"
+      # Public host rule derived from the deployment hostname.
+      - "traefik.http.routers.happyface${STAGING_APPENDIX}.rule=Host(`happyface.example.org`)"
+      # Select the Traefik service for this router.
+      - "traefik.http.routers.happyface${STAGING_APPENDIX}.service=happyface${STAGING_APPENDIX}"
+      # nginx accepts HTTP traffic from Traefik on this port.
+      - "traefik.http.services.happyface${STAGING_APPENDIX}.loadbalancer.server.port=80"
+    networks:
+      - happyface4_net
+      - webgateway
+    healthcheck:
+      # robots.txt is served by nginx itself (checks config render + listener,
+      # no app dependency); busybox wget ships in nginx:alpine.
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header 'Host: happyface.example.org' http://127.0.0.1/robots.txt"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+  # ---- web: Django initialization and gunicorn -------------------------------
   happyface4:
     restart: unless-stopped
     container_name: happyface4${STAGING_APPENDIX}
-    image: $COMPOSE_IMAGE_NAME  
+    image: $COMPOSE_IMAGE_NAME
+    # Override the image's standalone monolith CMD with the web-only entrypoint.
+    entrypoint: /app/startup-web.sh
+    stop_signal: SIGTERM            # graceful shutdown of this service's main process
     build:
       context: .
       network: host
@@ -16,15 +64,12 @@ services:
       - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/media:/app/Happyface4/media/
       - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/static/:/app/Happyface4/static/
       - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/logs/:/app/logging/
-      - /cvmfs/grid.example.org/grid/etc/grid-security/certificates:/app/cvmfs_certs
-      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/secrets/:/app/Happyface4/secrets/
+      - hf4_run:/app/run
     environment:
       - DB_NAME=postgres
       - DB_USER=happyfaceuser
       - DB_HOST=happyface4_postgres${STAGING_APPENDIX}
       - DB_PORT=5432
-      - RUCIO_CONFIG=/app/rucio.cfg
-      - RUCIO_ACCOUNT=${RUCIO_ACCOUNT:-your_rucio_user}
       - DB_PASS=$POSTGRES_PASSWORD
       - SECRET_KEY=$SECRET_KEY
       - DEBUG=False
@@ -33,35 +78,103 @@ services:
       - HF4_API_PASS=$HF4_API_PASS
       - HF4_API_USER2=$HF4_API_USER2
       - HF4_API_PASS2=$HF4_API_PASS2
-      - MONITORING_TOKEN=$MONITORING_TOKEN
-      - MONITORING_TOKEN2=$MONITORING_TOKEN2
+      - "HF4_ADMINS=${HF4_ADMINS:-Happyface Admins <mirror@happyface.example.org>}"
+      - "EMAIL_HOST=${EMAIL_HOST:-smtp.example.org}"
+      - "EMAIL_PORT=${EMAIL_PORT:-25}"
+      - "EMAIL_USE_TLS=${EMAIL_USE_TLS:-True}"
+      - "SERVER_EMAIL=${SERVER_EMAIL:-mirror@happyface.example.org}"
       - COMMIT_SHA=${CI_COMMIT_SHA}
       - CI_PAGES_URL=${CI_PAGES_URL}
       - REDIS_URL=redis://happyface4_redis${STAGING_APPENDIX}:6379/1
-    labels:
-      # Enable treaefik to route this container as reverse proxy
-      - "traefik.enable=true"
-      # only allow access through https://
-      - "traefik.http.routers.happyface.entrypoints=websecure"   # <-- Please adjust
-      # Set the hostname this project should be reachable under. ${HOSTNAME_APPENDIX} expands to "-staging" if you deploy the staging branch in the CI.
-      - "traefik.http.routers.happyface.rule=Host(`happyface.example.org`)" # || Host(`happyface.example.org`)"
-      # Connects a Traefik Router Object with a Service (in this case this Docker container).
-      - "traefik.http.routers.happyface.service=happyface"  # <-- Please adjust
-      # Which Port of this Docker container should be accessable under the specified hostname?
-      - "traefik.http.services.happyface.loadbalancer.server.port=80"  # <-- Please adjust
+      # Data-source credentials and certificate mounts belong only to getData.
+    networks:
+      - happyface4_net           # only nginx joins webgateway (the Traefik network)
+    healthcheck:
+      # socket existence is the real signal: a pgrep on "gunicorn" could never
+      # fail here because this cmdline contains "gunicorn" via the socket path,
+      # so the check is socket-based instead.
+      test: ["CMD-SHELL", "test -S /app/run/gunicorn.sock"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
 
+  # ---- getData: the routine, own container, own lifecycle -------------------
+  happyface4_getdata:
+    restart: unless-stopped
+    container_name: happyface4_getdata${STAGING_APPENDIX}
+    stop_signal: SIGTERM            # graceful shutdown of this service's main process
+    image: $COMPOSE_IMAGE_NAME            # same app image, different entrypoint
+    entrypoint: /app/startup-getdata.sh
+    depends_on:
+      happyface4:
+        # wait until gunicorn actually accepts (the web healthcheck passes).
+        # startup-web.sh runs migrations BEFORE gunicorn binds, so this also
+        # gates the first getData on a finished schema (fresh installs).
+        condition: service_healthy
+      happyface4_redis:
+        condition: service_started  # the overlap lock's first cache.add must not
+                                    # race Redis startup
+    volumes:
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/logs/:/app/logging/
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/secrets/:/app/Happyface4/secrets/
+      - /cvmfs/grid.example.org/grid/etc/grid-security/certificates:/app/cvmfs_certs:ro
+    environment:
+      - DB_NAME=postgres
+      - DB_USER=happyfaceuser
+      - DB_HOST=happyface4_postgres${STAGING_APPENDIX}
+      - DB_PORT=5432
+      - DB_PASS=$POSTGRES_PASSWORD
+      - SECRET_KEY=$SECRET_KEY
+      - DEBUG=False
+      - "HF4_HOSTS=happyface.example.org happyface.example.org"
+      - RUCIO_CONFIG=/app/rucio.cfg
+      - RUCIO_ACCOUNT=${RUCIO_ACCOUNT:-your_rucio_user}
+      - "HF4_ADMINS=${HF4_ADMINS:-Happyface Admins <mirror@happyface.example.org>}"
+      - "EMAIL_HOST=${EMAIL_HOST:-smtp.example.org}"
+      - "EMAIL_PORT=${EMAIL_PORT:-25}"
+      - "EMAIL_USE_TLS=${EMAIL_USE_TLS:-True}"
+      - "SERVER_EMAIL=${SERVER_EMAIL:-mirror@happyface.example.org}"
+      - HEALTHCHECK_PING_URL=${HEALTHCHECK_PING_URL-https://hc-ping.com/your-uuid-here}
+      - MONITORING_TOKEN=$MONITORING_TOKEN
+      - MONITORING_TOKEN2=$MONITORING_TOKEN2
+      - MONITORING_CLIENT_ID=$MONITORING_CLIENT_ID
+      - MONITORING_CLIENT_SECRET=$MONITORING_CLIENT_SECRET
+      - MONITORING_AUDIENCE=$MONITORING_AUDIENCE
+      - MONITORING_TOKEN_URL=$MONITORING_TOKEN_URL
+      - REDIS_URL=redis://happyface4_redis${STAGING_APPENDIX}:6379/1
+      - LOG_FILE_NAME=logfile_getdata      # the routine's own log file
+      # faulthandler: dump full Python tracebacks on crash (crash diagnostics)
+      - PYTHONFAULTHANDLER=1
+      # API-user creation and page metadata belong only to the web service.
+    stop_grace_period: 5m                  # let an in-flight run finish
     networks:
       - happyface4_net
-      - webgateway
+    healthcheck:
+      # bracketed pattern prevents pgrep -f from matching its own cmdline
+      test: ["CMD-SHELL", "pgrep -f '[g]etDataRoutine' || exit 1"]
+      interval: 60s
+      timeout: 5s
+      start_period: 2m
 
-
+  # ---- postgres / redis -----------------------------------------------
   happyface4_postgres:
     restart: unless-stopped
     container_name: happyface4_postgres${STAGING_APPENDIX}
-    image: postgres:16
+    image: postgres:19
     shm_size: 1g
+    # postgres 18+ images moved PGDATA to /var/lib/postgresql/<MAJOR>/docker;
+    # mount the parent directory instead of /var/lib/postgresql/data (a mount at
+    # the legacy path makes the image refuse to start, "unused mount/volume").
+    # Data lives in .../db/<MAJOR>/docker; major-version upgrades require a
+    # logical restore or pg_upgrade (see docs/database-upgrade.rst):
+    # https://github.com/docker-library/postgres/issues/37
     volumes:
-      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/db:/var/lib/postgresql/data/
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/db:/var/lib/postgresql
+      # Read-only drop-zone for logical dumps (major-version migrations,
+      # backups): psql or pg_restore reads from /dump inside the container; dumps are
+      # written from the host or streamed out of the old container, never by
+      # this one (ro protects the backup from the DB itself).
+      - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/dump:/dump:ro
     environment:
       - POSTGRES_USER=happyfaceuser
       - POSTGRES_DB=postgres
@@ -72,15 +185,21 @@ services:
   happyface4_redis:
     restart: unless-stopped
     container_name: happyface4_redis${STAGING_APPENDIX}
-    image: redis:8.10.0-alpine
+    image: redis:8.12.2-alpine
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
       - ${VOLUME_BASE}/happyface${STAGING_APPENDIX}/redis:/data
     networks:
       - happyface4_net
 
+volumes:
+  hf4_run:              # carries the gunicorn unix socket between web and nginx
+
 networks:
   happyface4_net:
-    name: happyface4_net
+    # the suffix isolates the network (and the Traefik labels above) so a
+    # second instance on the same host/Traefik does not share resources
+    # with prod: happyface4_net stays the name when STAGING_APPENDIX is empty
+    name: happyface4_net${STAGING_APPENDIX}
   webgateway:       # The network traefik uses to route the requests.
-    external: true  # Specified in the treafik docker-compose.yml
+    external: true  # Specified in the Traefik Compose configuration

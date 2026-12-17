@@ -1,0 +1,40 @@
+# Pre-commit hooks.
+# HF4-Analyses/ is a submodule and is excluded here so (a) its hygiene is
+# governed by its own repository, and (b) all hooks keep working on checkouts
+# where the submodule content is absent (CI runs with
+# GIT_SUBMODULE_STRATEGY: none — only the gitlink exists).
+exclude: '^HF4-Analyses/'
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # keep Markdown hard line breaks ("  \n") intact
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-added-large-files
+        args: [--maxkb=1000]   # 1 MiB; applies only to newly added files
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7             # rev == ruff version
+    hooks:
+      - id: ruff
+        args: [--fix, "--select=E4,E7,E9,F,I"]
+      - id: ruff-format
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: ['--baseline', '.secrets.baseline']
+  - repo: local
+    hooks:
+      # NOTE: 'python' is resolved from PATH (language: system) — run pre-commit
+      # from the project venv (see docs/deployment.rst)
+      - id: makemigrations-check
+        name: django makemigrations --check (missing migrations)
+        entry: bash
+        args: ['-c', 'cd Happyface4 && DJANGO_SETTINGS_MODULE=Happyface4.settings_test python manage.py makemigrations --check --dry-run']
+        language: system
+        pass_filenames: false
+        files: '^Happyface4/.*models\.py$'

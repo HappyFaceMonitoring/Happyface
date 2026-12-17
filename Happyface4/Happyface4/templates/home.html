@@ -2,41 +2,97 @@
 {% block content %}
     {% load tz %}
     {% load l10n %}
+    <style>
+        /* Fixed 96-slot overview grid: all rows share the same time axis
+           (one horizontal scroll container keeps rows aligned with the ticks
+           while scrolling); the label column keeps its width on every
+           breakpoint. */
+        .overview-grid {
+            display: grid;
+            grid-template-columns: repeat(96, minmax(0, 1fr));
+            gap: 2px;
+            align-items: center;
+        }
+        .overview-wrap {
+            overflow-x: auto;
+        }
+        /* All direct children of the scroll container (tick header +
+           category blocks) share one width basis, so their percentage
+           label columns leave the grids identical at every viewport —
+           that is what keeps ticks and cells column-aligned. 992px is
+           the smallest width at which a col-3 label plus the px-3
+           padding still leave the grid its 720px minimum (896px for
+           col-lg-2), and it makes each block wide enough to enclose
+           its cells: nothing escapes the block's own box/shadow seam
+           when the container scrolls. */
+        .overview-wrap > * {
+            min-width: 992px;
+        }
+        /* keep a small gap between the label column (name / chevron) and
+           the first slot cell — regardless of whether a long name wraps;
+           the uniform inset preserves column alignment across tick,
+           category and instance rows */
+        .overview-wrap .overview-grid {
+            padding-left: 12px;
+        }
+        .slot-nodata {
+            background-color: #e9ecef;
+            height: 20px;
+            border-radius: 2px;
+        }
+    </style>
     <div class="bg-light shadow-sm p-3 my-2 rounded justify-content-center" id="{{ instance.name }}">
         <h2 class="mb-0">Overview</h2>
+        <small class="text-muted">Sort:
+            <a href="{% if link_date %}{{ request.path }}?date={{ link_date|date:'Y-m-d' }}&amp;time={{ link_date|time:'H:i' }}&amp;sort=name{% else %}{{ request.path }}?sort=name{% endif %}" {% if sort != 'status' %}class="fw-bold"{% endif %}>Name</a> /
+            <a href="{% if link_date %}{{ request.path }}?date={{ link_date|date:'Y-m-d' }}&amp;time={{ link_date|time:'H:i' }}&amp;sort=status{% else %}{{ request.path }}?sort=status{% endif %}" {% if sort == 'status' %}class="fw-bold"{% endif %}>Status</a>
+        </small>
         {% if form is not None %}
             <p class="text-muted">
                 <small><i class="bi bi-calendar-week me-2"></i>{{ time }}</small>
             </p>
         {% endif %}
-        <div class="container-fluid px-0">
-            <div class="row align-items-center my-2">
-                <div class="col-lg-2"></div>
-                {% for timestep in statuses.0.statuses_list  %}
-                    <div class="col p-0">
-                        {% cycle timestep.time|date:"H:i" "" "" "" "" "" "" "" %}
-                    </div>
-                {% endfor %}
-                {% resetcycle %}
+        <div class="container-fluid px-0 overview-wrap">
+            <div class="d-flex my-2 px-3">
+                <div class="col-3 col-lg-2 flex-shrink-0"></div>
+                <div class="flex-grow-1 overview-grid small text-center">
+                    {% for slot in overview.0.slots %}
+                        <div class="p-0">{% cycle slot.time|date:"H:i" "" "" "" "" "" "" "" %}</div>
+                    {% endfor %}{% resetcycle %}
+                </div>
             </div>
-            {% for cat in statuses %}
+            {% for cat in overview %}
                 <div class="shadow-sm rounded-sm mb-2 px-3 py-2">
-                    <div class="row">
-                        <div class="col-lg-2 bg-light color-box rounded-sm d-flex align-items-center" href="#collapse_status_{{ cat.name|slugify }}" data-bs-toggle="collapse">{{ cat.name }}<i class="fbi bi-chevron-down ms-auto"></i></div>
-                        {% for timestep in cat.statuses_list %}
-                            <a class="col p-0 pe-1 color-box" href="{% url 'index' cat.name %}?date={{ timestep.time|date:'Y-m-d' }}&amp;time={{ timestep.time|date:'H:i' }}" data-bs-toggle="tooltip" data-bs-html="true" data-placement="bottom" data-html="true" title="<b>{{ timestep.time|date:'d.m.Y, H:i' }}</b><br>{% if timestep.status == 2 %}critical{% elif timestep.status == 1 %}warning{% elif timestep.status == 0 %}ok{% elif timestep.status == -2 %}something went wrong please contact the developers{% endif %}">
-                                <div class="" style="height: 40px; {% if timestep.status == 2 %}background-color: #dc3545;{% elif timestep.status == 1 %}background-color: #ffc107;{% elif timestep.status == 0 %}background-color: #9ed7ab;{% elif timestep.status == -1 %}background-color: #0D6EFD;{% elif timestep.status == -2 %}background-color: #212529;{% endif %}"></div>
-                            </a>{% endfor %}{% resetcycle %}
+                    <div class="d-flex">
+                        <div class="col-3 col-lg-2 flex-shrink-0 bg-light color-box rounded-sm d-flex align-items-center" href="#collapse_status_{{ cat.name|slugify }}" data-bs-toggle="collapse">{{ cat.name }}<i class="fbi bi-chevron-down ms-auto"></i></div>
+                        <div class="flex-grow-1 overview-grid">
+                            {% for slot in cat.slots %}
+                                {% if slot.status == None %}
+                                    <div class="slot-nodata" title="{{ slot.time|date:'d.m.Y, H:i' }}: no data"></div>
+                                {% else %}
+                                    <a class="color-box" href="{% url 'index' cat.name %}?date={{ slot.link_time|date:'Y-m-d' }}&amp;time={{ slot.link_time|date:'H:i' }}" data-bs-toggle="tooltip" data-bs-html="true" data-placement="bottom" data-html="true" title="<b>{{ slot.time|date:'d.m.Y, H:i' }}</b><br>{% if slot.status == 2 %}critical{% elif slot.status == 1 %}warning{% elif slot.status == 0 %}ok{% elif slot.status == -2 %}something went wrong please contact the developers{% endif %}">
+                                        <div style="height: 40px; {% if slot.status == 2 %}background-color: #dc3545;{% elif slot.status == 1 %}background-color: #ffc107;{% elif slot.status == 0 %}background-color: #9ed7ab;{% elif slot.status == -1 %}background-color: #0D6EFD;{% elif slot.status == -2 %}background-color: #212529;{% endif %}"></div>
+                                    </a>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
                     </div>
                     <div class="collapse small" id="collapse_status_{{ cat.name|slugify }}">
                     <hr class="my-2">
                     {% for inst in cat.instances %}
-                        <div class="row align-items-center category-link">
-                            <div class="col-lg-2 ps-4">{{ inst.verbose_name }}</div>
-                            {% for timestep in inst.status %}
-                                <a class="col p-0 pe-1 color-box py-1" href="{% url 'index' cat.name %}?date={{ timestep.time|date:'Y-m-d' }}&amp;time={{ timestep.time|date:'H:i' }}#{{ inst.name }}" data-bs-toggle="tooltip" data-bs-html="true" data-placement="bottom" data-html="true" title="<b>{{ timestep.time|date:'d.m.Y, H:i' }}</b><br>{% if timestep.status == 2 %}critical{% elif timestep.status == 1 %}warning{% elif timestep.status == 0 %}ok{% elif timestep.status == -2 %}something went wrong please contact the developers{% endif %}">
-                                    <div class="" style="height: 20px; {% if timestep.status == 2 %}background-color: #dc3545;{% elif timestep.status == 1 %}background-color: #ffc107;{% elif timestep.status == 0 %}background-color: #9ed7ab;{% elif timestep.status == -1 %}background-color: #0D6EFD;{% elif timestep.status == -2 %}background-color: #212529;{% endif %}"></div>
-                                </a>{% endfor %}{% resetcycle %}
+                        <div class="d-flex align-items-center category-link py-1">
+                            <div class="col-3 col-lg-2 flex-shrink-0 ps-4">{{ inst.verbose_name }}</div>
+                            <div class="flex-grow-1 overview-grid">
+                                {% for slot in inst.slots %}
+                                    {% if slot.status == None %}
+                                        <div class="slot-nodata" title="{{ slot.time|date:'d.m.Y, H:i' }}: no data"></div>
+                                    {% else %}
+                                        <a class="color-box" href="{% url 'index' cat.name %}?date={{ slot.link_time|date:'Y-m-d' }}&amp;time={{ slot.link_time|date:'H:i' }}#{{ inst.name }}" data-bs-toggle="tooltip" data-bs-html="true" data-placement="bottom" data-html="true" title="<b>{{ slot.time|date:'d.m.Y, H:i' }}</b><br>{% if slot.status == 2 %}critical{% elif slot.status == 1 %}warning{% elif slot.status == 0 %}ok{% elif slot.status == -2 %}something went wrong please contact the developers{% endif %}">
+                                            <div style="height: 20px; {% if slot.status == 2 %}background-color: #dc3545;{% elif slot.status == 1 %}background-color: #ffc107;{% elif slot.status == 0 %}background-color: #9ed7ab;{% elif slot.status == -1 %}background-color: #0D6EFD;{% elif slot.status == -2 %}background-color: #212529;{% endif %}"></div>
+                                        </a>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
                         </div>
                         <hr class="my-1">
                     {% endfor %}

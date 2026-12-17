@@ -1,6 +1,6 @@
 import logging
 from abc import ABCMeta, abstractmethod
-from asyncio.log import logger
+from datetime import timedelta
 from typing import Final, final
 
 from django.apps import AppConfig
@@ -9,8 +9,6 @@ from django.template import loader
 from django.utils import timezone
 
 from .status import STATUS
-
-# TODO: Make each instance one Analysis Config instance and not some list of dictionaries
 
 
 class AnalysisConfig(AppConfig, metaclass=ABCMeta):
@@ -28,26 +26,33 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
     instance_parallelization: bool = False
     """
     Enable or disable parallel execution of instances within this analysis.
-    
+
     When set to True, instances will be processed in parallel using ThreadPoolExecutor,
     which can significantly reduce getData execution time for analyses with multiple instances.
-    
+
     **Important**: Only set this to True if you have verified that:
-    
+
     1. Instances do not share database tables (or use proper locking)
     2. Instances do not have race conditions in save_data_to_db()
     3. Each instance operates on independent data
-    
+
     Default is False for safety.
 
     Example:
 
         .. code-block:: python
 
-            class QueuedDataTransfersConfig(AnalysisConfig):
-                name = "queued_data_transfers"
+            class ParallelAnalysisConfig(AnalysisConfig):
+                name = "parallel_analysis"
                 instance_parallelization = True  # Safe - verified no conflicts
                 instances = [...]
+    """
+
+    db_data_required: bool = True
+    """
+    Whether ``builddiv`` reads analysis data from the database for the initial
+    render. Analyses that fetch all their data asynchronously from the client
+    set this to False to skip the database lookback.
     """
 
     @property
@@ -108,8 +113,8 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
         # calls the __init__ function of the parent class AppConfig
         super().__init__(app_name, app_module)
 
-        # replaces all whitespaces with underscores and makes all lowercase for the names
-        # of the analysis and the instances
+        # replaces literal spaces with underscores and makes all lowercase for
+        # the names of the analysis and the instances
         self.name = self.name.replace(" ", "_").lower()
 
         # Set default for instance parallelization (can be overridden by subclass)
@@ -121,7 +126,7 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
             if not inst.get("name"):
                 inst["name"] = self.name + "_" + str(i)
             else:
-                # replace whitespaces and make all lowercase
+                # replace literal spaces and make all lowercase
                 inst["name"] = inst["name"].replace(" ", "_").lower()
             if not inst.get("verbose_name"):
                 inst["verbose_name"] = inst["name"].replace("_", " ").capitalize()
@@ -147,8 +152,8 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
                         self.name, inst["name"]
                     )
                 )
-            # check if template is set, if not use the class variable to deduce the
-            # template name
+            # check if template is set, if not derive it from the normalized
+            # analysis name (self.name)
             if not inst.get("template"):
                 inst["template"] = "{0}/{0}.html".format(self.name)
             # check if the get_data_every variable is set, if not set it to 1
@@ -163,8 +168,7 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
 
         :meta private:
         :param instance: The dict with the properties of an analysis instance, this is
-                passed by the global
-                :class:`getData <~commands.management.commands.getData.Command>` function.
+                passed by the global ``getData`` management command.
         :type instance: dict
 
         """
@@ -221,8 +225,10 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
         The preparation includes removing all data not needed and making all analytical
         calculation needed. The more calculation is done here the less calculation needs
         to be done when an HTML request comes and therefore the site will load faster.
-        But remember this function is called every time the global getData function is
-        called (e.g. every 15min) so the calculations should not be too big.
+        But remember this function is only called per due instance — when the
+        global getData function runs for it and ``extract_data_from_url``
+        returned truthy data — at most every ``PULL_INTERVAL * get_data_every``,
+        so the calculations should not be too big.
 
         To save the data to the database (you can define the database tables in the
         ``models.py``) you need to do something like this:
@@ -234,7 +240,7 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
             example_data=prepared_data, ...)
 
         For more information please look into the
-        `django documentation <https://docs.djangoproject.com/en/6.0/ref/models/>`_.
+        `django documentation <https://docs.djangoproject.com/en/stable/ref/models/>`_.
 
         :param data: This is exactly the data which is returned from the
                      :func:`extract_data_from_url` function.
@@ -254,9 +260,6 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
 
         """
 
-        # refresh imports
-        from . import models
-
         self.logger.error(
             "The function save_data_to_db of instance {} doesn't exist.".format(
                 instance["name"]
@@ -274,7 +277,9 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
     def builddiv(self, time_of_readout, instance, request):
         """Central function which is called if there is an HTTP request to a category with
         this instance in it. Calls the retrieve_data_from_db function and renders the
-        template with the data obtained from the database.
+        template with the data obtained from the database. Analyses with
+        ``db_data_required = False`` fetch all data from the client and are rendered
+        without the database lookback.
 
         :meta private:
         :param time_of_readout: The time the data is requested for.
@@ -291,39 +296,57 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
 
         """
 
-        # loads the global setting of the timedelta after which new data is fetched. So we
-        # only need to search for data in the frame time_of_readout-dt to time_of_readout.
+        # the instance's lookback step (defaults to PULL_INTERVAL): we only
+        # search for data in the frame time_of_readout-dt to time_of_readout.
         dt = instance["dt"]
-        # tries to get the data. If the data returned is None, then this tries the to get
-        # the data dt (mins) in the past and iterates this until some data is found or it
-        # needs more then 8 iterations.
-        # An additional warning gets displayed in this case.
         history_steps = 0
-        while history_steps < 8:
-            # gets the data for the requested time. The timestep the data was produced can
-            # differ from the time in the request. So an additional timestamp is passed.
-            data, timestamp = self.retrieve_data_from_db(instance, time_of_readout, dt)
-            if data and history_steps == 0:
-                # gets the status of the data to the requested time from the database.
-                # It could also be calculated from the data, but this would need some time
-                # and a short response time of the website is more important.
-                if instance.get("is_info", False):
-                    status = STATUS.INFO
-                else:
-                    status = (
-                        self.get_instance_status(
-                            instance=instance, time=time_of_readout
-                        )
-                        .latest("time")
-                        .status
-                    )
-                break
-            elif data and history_steps > 0:
-                status = STATUS.WARNING
-                break
+        data = None
+        timestamp = time_of_readout
+        status = STATUS.TECHNICAL_ISSUE
+        if not self.db_data_required:
+            # all data is fetched asynchronously by the client; render without db lookback
+            if instance.get("is_info", False):
+                status = STATUS.INFO
             else:
-                time_of_readout -= dt
-                history_steps += 1
+                status = (
+                    self.get_instance_status(instance=instance, time=time_of_readout)
+                    .latest("time")
+                    .status
+                )
+            data = True
+        else:
+            # tries to get the data. If the data returned is None, it looks
+            # one step dt further in the past and iterates until data is found
+            # or 8 steps are exhausted. Data found after stepping back shows an
+            # old-data warning in the template; exhausting all 8 steps without
+            # data makes the instance a technical issue (no warning is shown).
+            while history_steps < 8:
+                # gets the data for the requested time. The timestep the data was produced can
+                # differ from the time in the request. So an additional timestamp is passed.
+                data, timestamp = self.retrieve_data_from_db(
+                    instance, time_of_readout, dt
+                )
+                if data and history_steps == 0:
+                    # gets the status of the data to the requested time from the database.
+                    # It could also be calculated from the data, but this would need some time
+                    # and a short response time of the website is more important.
+                    if instance.get("is_info", False):
+                        status = STATUS.INFO
+                    else:
+                        status = (
+                            self.get_instance_status(
+                                instance=instance, time=time_of_readout
+                            )
+                            .latest("time")
+                            .status
+                        )
+                    break
+                elif data and history_steps > 0:
+                    status = STATUS.WARNING
+                    break
+                else:
+                    time_of_readout -= dt
+                    history_steps += 1
 
         # the context dict which is passed to the template
         context = {
@@ -342,7 +365,7 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
             "analysis_name": self.name,
             "data_sources": (
                 instance["source"]
-                if type(instance["source"]) == list
+                if isinstance(instance["source"], list)
                 else [instance["source"]]
             ),
         }
@@ -360,8 +383,8 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
         Then the data must be returned together with the timestamp. The timestamp shows
         when the data is from.
         The default implementations of this abstract method only log an error and return
-        ``None``; it needs to be overwritten (or the analysis must provide the data in
-        another way, e.g. by returning a truthy value).
+        ``None``; it needs to be overwritten unless the analysis sets
+        ``db_data_required = False`` and fetches all data from the client.
 
         :param instance: The dict with the properties of an analysis instance the data was
                         requested for.
@@ -382,7 +405,6 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
         :rtype: (dict or ~django.db.models.query.QuerySet, ~datetime.datetime)
 
         """
-        from . import models
 
         self.logger.error(
             "The function retrieve_data_from_db of instance {} doesn't exist.".format(
@@ -409,17 +431,33 @@ class AnalysisConfig(AppConfig, metaclass=ABCMeta):
 
         :param time_range: Specifies the time range in which to search for statuses, i.e.
                    statuses between ``time - time_range`` and ``time`` are considered.
+                   The effective lookback is at least the requested range plus one
+                   fetch period (``PULL_INTERVAL * get_data_every``); the manager's
+                   query adds another one-minute buffer.
         :type time_range: ~datetime.timedelta
 
-        :returns: A QuerySet of :class:`~models.InstanceStatus` objects, or a single
-                  :class:`~utilities.DummyInstanceStatus` object when no status is available
-                  in the requested time range.
+        :returns: A QuerySet of :class:`~Happyface4.models.InstanceStatus` objects, or a
+                  single :class:`~Happyface4.utilities.DummyInstanceStatus` object when
+                  no status is available in the requested time range.
         :rtype: QuerySet or DummyInstanceStatus
         """
         from .models import InstanceStatus
 
-        if not time_range or time_range <= settings.PULL_INTERVAL:
+        # callers without an explicit range (builddiv) get the module's own
+        # data cadence; some module overrides default to ``time_range=1`` (an
+        # int). The overview passes a real timedelta and gets the full
+        # requested range extended by one fetch period.
+        if (
+            not isinstance(time_range, timedelta)
+            or time_range <= settings.PULL_INTERVAL
+        ):
             time_range = settings.PULL_INTERVAL * instance.get("get_data_every", 1)
+        else:
+            # look back one fetch period deeper than requested: the row just
+            # before the window start must be inside the query, so the head
+            # slots of the overview grid can be bridged by nearest-slot
+            # mapping or carry-over instead of showing "no data"
+            time_range += settings.PULL_INTERVAL * instance.get("get_data_every", 1)
 
         return InstanceStatus.objects.get_instance_status(
             time=time,

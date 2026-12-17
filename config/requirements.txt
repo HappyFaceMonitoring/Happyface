@@ -1,10 +1,10 @@
-Django==6.1      # the Django library
-gunicorn==26.0.0    # the wsgi application to deploy Django
-pyyaml==6.0.3       # YAML support in Python
-djangorestframework==3.18.0  # REST API support in Django
-nh3==0.3.6          # HTML sanitizer (maintained replacement for bleach)
-psycopg2-binary==2.9.12      # PostgreSQL for Python, pre compiled
+Django==6.1.4      # the Django library
+gunicorn==27.0.1    # the wsgi application to deploy Django
+pyyaml==6.0.5       # YAML support in Python
+djangorestframework==3.18.3  # REST API support in Django
+nh3==0.3.8          # HTML sanitizer (maintained replacement for bleach)
+psycopg2-binary==2.9.13      # PostgreSQL for Python, pre compiled
 requests==2.34.2    # simple HTTP library to fetch data from web
-pycurl==7.47.0      # Python interface to libcurl. Perfect to access REST APIs.
-redis==8.1.0        # Redis client for Python
+pycurl==7.49.1      # Python interface to libcurl. Perfect to access REST APIs.
+redis==8.2.1        # Redis client for Python
 django-redis==7.0.0 # Redis cache backend for Django

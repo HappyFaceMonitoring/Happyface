@@ -1,12 +1,19 @@
 # Happyface 4
 
 Happyface is a meta monitoring tool: it aggregates data from multiple services
-and databases into a single status overview of a computing site.
+and databases into a single status overview of a computing site. Docker Compose
+runs nginx, the Django web application, the getData fetch loop, PostgreSQL and
+Redis as dedicated services.
 
 ## Documentation
 
-Setup, development and analysis guides are published at
-<https://happyface.pages.etp.kit.edu/HappyFaceCore>.
+The full documentation is published at
+<https://happyface.pages.etp.kit.edu/HappyFaceCore>. The source guide includes:
+
+- [Development and production deployment](https://happyface.pages.etp.kit.edu/HappyFaceCore/deployment.html)
+- [Automation and pipelines](https://happyface.pages.etp.kit.edu/HappyFaceCore/automation.html)
+- [PostgreSQL major-version upgrades](https://happyface.pages.etp.kit.edu/HappyFaceCore/database-upgrade.html)
+- [Writing analyses](https://happyface.pages.etp.kit.edu/HappyFaceCore/analysis.html)
 
 ## Analyses
 
@@ -25,7 +32,8 @@ information is included.
 
 ## Requirements
 
-- Docker
-- docker-compose
+- Git with submodule support
+- Docker with the Docker Compose v2 plugin (`docker compose`)
+- npm when refreshing vendored browser assets
 
-See the documentation for instructions.
+See the deployment guide for instructions.

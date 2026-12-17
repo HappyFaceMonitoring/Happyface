@@ -1,3 +1,3 @@
-# Reason for this file
+# Logging directory
 
-This file has to be kept, so the logging order exists when setting up a new project, and logs can be written out.
+This placeholder preserves the directory in repository checkouts. Happyface writes runtime logs here.

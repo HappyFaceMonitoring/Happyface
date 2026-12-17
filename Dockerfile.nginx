@@ -1,0 +1,13 @@
+# Tiny reverse-proxy image: nginx + our config template + an HF4_HOSTS render hook.
+FROM nginx:alpine
+
+# NOTE: the template deliberately lives OUTSIDE /etc/nginx/templates/ — that directory
+# is scanned by the official entrypoint's 20-envsubst hook, which would render a second
+# copy into /etc/nginx/conf.d/ as a side effect. Inert today only because our main
+# config has no conf.d include (config/nginx.conf has `include mime.types;` only), but
+# keeping the template out of the magic directory avoids the surprise entirely.
+COPY config/nginx.conf /etc/nginx/hf4/nginx.conf.template
+COPY config/error_pages/500.html /app/error_pages/500.html
+COPY scripts/nginx-render.sh /docker-entrypoint.d/30-render-hf4-hosts.sh
+RUN chmod +x /docker-entrypoint.d/30-render-hf4-hosts.sh \
+    && mkdir -p /app/run /app/Happyface4/static /app/Happyface4/media

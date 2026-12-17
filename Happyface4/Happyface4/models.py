@@ -1,4 +1,5 @@
 from django.db import models
+
 from . import managers
 
 
@@ -11,14 +12,15 @@ class Instance(models.Model):
 
 
 class InstanceStatus(models.Model):
-    """:class:`~models.Model` that saves the status of the instances in the db."""
+    """:class:`~django.db.models.Model` that saves the status of the instances in the db."""
 
     objects = managers.InstanceStatusManager()
     time = models.DateTimeField("Time of the status", db_index=True)
     category = models.ForeignKey(Category, on_delete=models.CASCADE, db_index=True)
     instance = models.ForeignKey(Instance, on_delete=models.CASCADE, db_index=True)
     STATUS_CHOICES = [
-        (-2, "technical issue"),  # a technical issue within Happyface ocurred
+        # -2: technical issue within Happyface or while fetching analysis data
+        (-2, "technical issue"),
         (-1, "info"),  # e.g. it doesn't make sense to provide an status
         (0, "ok"),  # everything is fine and works as expected
         (1, "warning"),  # the analysis data goes over the warning threshold
